@@ -1,0 +1,220 @@
+import java.awt.*;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.InetAddress;
+import java.util.Random;
+import javax.swing.*;
+
+public class MaritimeDashboard extends JFrame {
+
+    private JPanel mapPanel;
+    private JTextArea logArea;
+    private javax.swing.Timer refreshTimer;
+
+    private Ship[] ships;
+    private Random random = new Random();
+
+    // Port coordinates
+    private double portLatitude = 30.0;
+    private double portLongitude = 80.0;
+    private boolean portReached = false; // Flag to stop after first ship arrives
+
+    public MaritimeDashboard() {
+        setTitle("Maritime / Ships Tracking Dashboard");
+        setSize(1100, 700);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLocationRelativeTo(null);
+
+        setLayout(new BorderLayout());
+
+        // Map panel (sea grid + ships + port)
+        mapPanel = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                drawGrid(g);
+                drawPort(g);
+                drawShips(g);
+            }
+        };
+        mapPanel.setBackground(new Color(173, 216, 230));
+        add(mapPanel, BorderLayout.CENTER);
+
+        // Log panel
+        logArea = new JTextArea();
+        logArea.setEditable(false);
+        JScrollPane scrollPane = new JScrollPane(logArea);
+        scrollPane.setPreferredSize(new Dimension(350, 0));
+        add(scrollPane, BorderLayout.EAST);
+
+        // Ships initialization
+        ships = new Ship[5];
+        for (int i = 0; i < ships.length; i++) {
+            String hostname = "ship" + (i + 1) + ".example.com"; // placeholder hostnames
+            ships[i] = new Ship("Ship-" + (i + 1), hostname,
+                    10.0 + random.nextDouble() * 50,  // Latitude
+                    60.0 + random.nextDouble() * 50); // Longitude
+
+            // Resolve DNS
+            String ip = resolveWithJavaDNS(hostname);
+            if (ip == null) {
+                ip = resolveWithNslookup(hostname);
+            }
+            ships[i].ipAddress = (ip != null) ? ip : "Resolution Failed";
+
+            logArea.append(ships[i].name + " (" + ships[i].hostname + ") -> " + ships[i].ipAddress + "\n");
+        }
+
+        logArea.append("\nTracking movements...\n");
+
+        // Timer to refresh map
+        refreshTimer = new javax.swing.Timer(1500, e -> updateShips());
+        refreshTimer.start();
+    }
+
+    // Draw background grid
+    private void drawGrid(Graphics g) {
+        g.setColor(Color.WHITE);
+        int width = mapPanel.getWidth();
+        int height = mapPanel.getHeight();
+
+        for (int x = 0; x < width; x += 100) {
+            g.drawLine(x, 0, x, height);
+            g.drawString("Lon " + (60 + x / 20), x + 2, 12);
+        }
+
+        for (int y = 0; y < height; y += 100) {
+            g.drawLine(0, y, width, y);
+            g.drawString("Lat " + (10 + y / 20), 2, y + 12);
+        }
+    }
+
+    // Draw port
+    private void drawPort(Graphics g) {
+        int portX = (int) ((portLongitude - 60) * 20);
+        int portY = (int) ((portLatitude - 10) * 20);
+        g.setColor(Color.GREEN);
+        g.fillRect(portX, portY, 20, 20);
+        g.setColor(Color.BLACK);
+        g.drawString("PORT", portX + 25, portY + 15);
+    }
+
+    // Draw ships
+    private void drawShips(Graphics g) {
+        for (Ship ship : ships) {
+            int x = (int) ((ship.longitude - 60) * 20);
+            int y = (int) ((ship.latitude - 10) * 20);
+
+            x = Math.max(0, Math.min(mapPanel.getWidth() - 20, x));
+            y = Math.max(0, Math.min(mapPanel.getHeight() - 20, y));
+
+            g.setColor(Color.RED);
+            g.fillOval(x, y, 15, 15);
+            g.setColor(Color.BLACK);
+            g.drawString(ship.name, x + 18, y + 10);
+        }
+    }
+
+    // Update ship positions and check conditions
+    private void updateShips() {
+        if (!portReached) {
+            for (Ship ship : ships) {
+                // Move ship toward the port with randomness
+                double stepSize = 0.8;
+                double dx = portLatitude - ship.latitude;
+                double dy = portLongitude - ship.longitude;
+                double dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist > 0) {
+                    ship.latitude += (dx / dist) * stepSize + (random.nextDouble() - 0.5) * 0.1;
+                    ship.longitude += (dy / dist) * stepSize + (random.nextDouble() - 0.5) * 0.1;
+                }
+
+                logArea.append(ship.name + " GPS (" +
+                        String.format("%.4f", ship.latitude) + ", " +
+                        String.format("%.4f", ship.longitude) + ")\n");
+
+                // Check if ship reached port first
+                if (dist < 2.0 && !portReached) {
+                    portReached = true;
+                    logArea.append("\n### " + ship.name + " reached the PORT first and will supply goods! ###\n");
+                    for (Ship other : ships) {
+                        if (other != ship) {
+                            logArea.append(ship.name + " -> " + other.name + ": Notification - I reached the port first!\n");
+                        }
+                    }
+                    logArea.append("\n--- Simulation End ---\n");
+                    break;
+                }
+            }
+        }
+
+        // Random SOS even before reaching port
+        if (!portReached && random.nextInt(8) == 0) {
+            Ship problemShip = ships[random.nextInt(ships.length)];
+            Ship helperShip = ships[random.nextInt(ships.length)];
+            while (helperShip == problemShip) {
+                helperShip = ships[random.nextInt(ships.length)];
+            }
+
+            logArea.append("\n!!! " + problemShip.name +
+                    " reports PROBLEM at GPS (" +
+                    String.format("%.4f", problemShip.latitude) + ", " +
+                    String.format("%.4f", problemShip.longitude) + ")\n");
+
+            logArea.append(problemShip.name + " -> " + helperShip.name + ": SOS, need assistance!\n");
+            logArea.append(helperShip.name + " -> " + problemShip.name + ": Acknowledged, help is on the way!\n\n");
+        }
+
+        mapPanel.repaint();
+    }
+
+    // DNS resolution
+    private String resolveWithJavaDNS(String hostname) {
+        try {
+            InetAddress inet = InetAddress.getByName(hostname);
+            return inet.getHostAddress();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String resolveWithNslookup(String hostname) {
+        try {
+            Process process = Runtime.getRuntime().exec("nslookup " + hostname);
+            BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.contains("Address:")) {
+                    return line.substring(line.indexOf("Address:") + 8).trim();
+                }
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return null;
+    }
+
+    // Ship class
+    static class Ship {
+        String name;
+        String hostname;
+        String ipAddress;
+        double latitude, longitude;
+
+        Ship(String name, String hostname, double latitude, double longitude) {
+            this.name = name;
+            this.hostname = hostname;
+            this.latitude = latitude;
+            this.longitude = longitude;
+        }
+    }
+
+    // Main
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            MaritimeDashboard dashboard = new MaritimeDashboard();
+            dashboard.setVisible(true);
+        });
+    }
+}
